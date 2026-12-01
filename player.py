@@ -1,6 +1,6 @@
 """플레이어. 조이스틱 이동, 자동 공격, 피해, 경험치와 레벨업, 대쉬 스킬.
 
-2스테이지에서는 제자리에 고정되고(self.fixed), 조이스틱은 총을 쏘는 방향만 정한다.
+2스테이지에서는 제자리에 고정되고(self.fixed), 조이스틱 위/아래로 총구 각도만 바꾼다.
 """
 import config as C
 from assets import load_image
@@ -16,9 +16,10 @@ class Player:
         self.level = 1
         self.exp = 0
         self.exp_need = 10              # 다음 레벨까지 필요한 경험치
-        self.dir_x = 1                  # 마지막으로 누른 조이스틱 방향 (대쉬, 2스테이지 조준에 쓴다)
+        self.dir_x = 1                  # 마지막으로 움직인 방향 (대쉬할 때 쓴다)
         self.dir_y = 0
         self.fixed = False              # True 면 움직이지 않는다 (2스테이지)
+        self.aim = 0                    # 2스테이지 총구 각도 (라디안). 0 = 오른쪽, - = 위쪽, + = 아래쪽
         self.pierce = False             # True 면 총알이 좀비를 뚫고 지나간다 (2스테이지부터)
         self.fire_timer = 0             # 0 이하가 되면 총을 쏠 수 있다
         self.invincible = 0             # 0 보다 크면 무적
@@ -46,6 +47,16 @@ class Player:
         self.dash_timer -= dt
         self.dash_cooldown -= dt
 
+        if self.fixed:
+            # 2스테이지: 움직이지 않고 위/아래로 총구 각도만 천천히 돌린다
+            if "up" in held:
+                self.aim -= C.AIM_SPEED * dt
+            if "down" in held:
+                self.aim += C.AIM_SPEED * dt
+            self.aim = max(-C.AIM_LIMIT, min(self.aim, C.AIM_LIMIT))   # 한계를 넘지 않게
+            self.image = self.front_images[0]
+            return
+
         # 조이스틱 방향
         dx = 0
         dy = 0
@@ -69,15 +80,12 @@ class Player:
             self.images = self.back_images
         elif dy > 0 or dx != 0:
             self.images = self.front_images
-        if (dx != 0 or dy != 0) and not self.fixed:
+        if dx != 0 or dy != 0:
             self.walk_time += dt
         else:
             self.walk_time = 0              # 멈추면 첫 번째 그림(서 있는 모습)
         number = int(self.walk_time / C.ANIM_TIME) % len(self.images)   # 몇 번째 그림인지
         self.image = self.images[number]
-
-        if self.fixed:
-            return                      # 2스테이지: 방향만 바꾸고 움직이지 않는다
 
         speed = C.PLAYER_SPEED
         if self.dash_timer > 0:         # 대쉬 중에는 마지막 방향으로 빠르게 이동

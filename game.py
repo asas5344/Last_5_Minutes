@@ -2,8 +2,9 @@
 
 스테이지는 세 개다.
   1스테이지  고립         1분 버티기. 시작하자마자 좀비 100마리가 한꺼번에 나온다
-  2스테이지  군부대       2분 버티기. 플레이어는 제자리, 조이스틱으로 조준. 좀비가 끊임없이 온다 (관통탄)
-  3스테이지  보스 레이드   가운데에 고정된 보스(체력 150)를 잡으면 엔딩
+  2스테이지  군부대       2분 버티기. 플레이어는 방어선에 고정, 위/아래로 총구 각도 조절.
+                          좀비가 오른쪽에서 끊임없이 온다 (관통탄)
+  3스테이지  보스 레이드   가운데에 고정된 보스(체력 1000)를 잡으면 엔딩
 
 상태(state)는 일곱 가지다.
   title    시작 화면       ← → 로 스테이지 고르기, A 또는 가운데 버튼으로 시작 → intro
@@ -28,10 +29,10 @@ from boss import Boss
 from enemy import Zombie
 from grid import Grid
 from player import Player
-from world import World, Camera, SPAWN_TILES, MAP_W, MAP_H, touching
+from world import World, Camera, SPAWN_TILES, SPAWN_TILES_RIGHT, MAP_W, MAP_H, touching
 
 STAGE_NAMES = ["ISOLATED", "THE BASE", "BOSS RAID"]
-STAGE_GOALS = ["Survive for 1 minute", "Hold the base for 2 minutes", "Take down the boss"]
+STAGE_GOALS = ["Survive for 1 minute", "Hold the line for 2 minutes", "Take down the boss"]
 
 
 class Game:
@@ -73,6 +74,9 @@ class Game:
         p.pierce = (stage >= 2)     # 2스테이지부터 관통탄
         p.x = MAP_W / 2
         p.y = MAP_H / 2
+        p.aim = 0                   # 총구는 오른쪽을 보고 시작
+        if stage == 2:
+            p.x = 3.5 * C.TILE      # 왼쪽 방어선 뒤, 세로로 가운데
         self.zombies = []
         self.bullets = []
         self.boss_bullets = []
@@ -151,13 +155,13 @@ class Game:
         self.time += dt
         self.message_timer -= dt
 
-        # 1. 플레이어 이동, 대쉬 (2스테이지는 제자리에서 조준 방향만 바뀐다)
+        # 1. 플레이어 이동, 대쉬 (2스테이지는 제자리에서 총구 각도만 바뀐다)
         if "A" in pressed:
             p.start_dash()
         p.update(dt, held, self.world)
         self.camera.follow(p)
 
-        # 2. 2스테이지: 좀비가 끊임없이 몰려온다 (시간이 갈수록 더 자주)
+        # 2. 2스테이지: 좀비가 오른쪽에서 끊임없이 몰려온다 (시간이 갈수록 더 자주)
         if self.stage == 2:
             self.spawn_timer -= dt
             if self.spawn_timer <= 0:
@@ -205,7 +209,7 @@ class Game:
         """총을 쏠 방향(각도)을 정한다. 쏠 대상이 없으면 None."""
         p = self.player
         if self.stage == 2:
-            return math.atan2(p.dir_y, p.dir_x)          # 조이스틱으로 정한 방향
+            return p.aim                                 # 위/아래로 돌린 총구 각도
         if self.stage == 3:
             target = self.boss                           # 보스만 노린다
         else:
@@ -216,10 +220,14 @@ class Game:
 
     def spawn_points(self):
         """좀비 입구 중에서 화면 밖에 있는 곳들만 (x, y) 리스트로 돌려준다.
-        화면 안에 있는 입구에서 나오면 눈앞에 갑자기 생기는 것처럼 보이기 때문이다."""
+        화면 안에 있는 입구에서 나오면 눈앞에 갑자기 생기는 것처럼 보이기 때문이다.
+        2스테이지는 오른쪽 입구만 쓴다."""
         p = self.player
+        tiles = SPAWN_TILES
+        if self.stage == 2:
+            tiles = SPAWN_TILES_RIGHT
         points = []
-        for col, row in SPAWN_TILES:
+        for col, row in tiles:
             x = col * C.TILE + C.TILE / 2                # 그 칸의 가운데
             y = row * C.TILE + C.TILE / 2
             if abs(x - p.x) > 135 or abs(y - p.y) > 135:
@@ -372,11 +380,11 @@ class Game:
         for b in self.boss_bullets:
             b.draw(draw, cam)
 
-        # 2스테이지: 조준하는 방향을 짧은 선으로 보여준다
+        # 2스테이지: 총구 방향을 짧은 선으로 보여준다
         if self.stage == 2:
             sx = p.x - cam.x
             sy = p.y - cam.y
-            draw.line((sx, sy, sx + p.dir_x * 24, sy + p.dir_y * 24), fill=C.ORANGE, width=2)
+            draw.line((sx, sy, sx + math.cos(p.aim) * 28, sy + math.sin(p.aim) * 28), fill=C.ORANGE, width=2)
         p.draw(frame, cam)
 
         # 'LEVEL UP!' 글자
