@@ -18,7 +18,9 @@ ANIM_TIME = 0.15        # 걷는 그림을 바꾸는 간격 (초)
 INVINCIBLE_TIME = 0.7   # 맞은 뒤 잠깐 무적인 시간
 
 # ---------- 총알 ----------
-FIRE_DELAY = 0.45       # 총알 발사 간격
+FIRE_DELAY = 0.45       # 총알 발사 간격 (Lv 1)
+FIRE_DELAY_STEP = 0.03  # 레벨이 하나 오를 때마다 줄어드는 발사 간격
+MIN_FIRE_DELAY = 0.15   # 발사 간격은 이보다 짧아지지 않는다 (Lv 11 부터)
 FIRE_RANGE = 125        # 이 거리 안에 있는 적만 조준 (화면 절반쯤: 보이는 적만 쏜다)
 BULLET_SPEED = 230
 BULLET_SPREAD = 0.16    # 총알이 여러 발일 때 벌어지는 각도 (라디안)

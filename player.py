@@ -91,7 +91,9 @@ class Player:
         """target(가장 가까운 적) 쪽으로 총알을 쏜다. 새로 만든 총알 리스트를 돌려준다."""
         if self.fire_timer > 0:
             return []
-        self.fire_timer = C.FIRE_DELAY
+        # 레벨이 오를수록 발사 간격이 짧아진다 (공격속도 증가)
+        delay = C.FIRE_DELAY - (self.level - 1) * C.FIRE_DELAY_STEP
+        self.fire_timer = max(delay, C.MIN_FIRE_DELAY)
         angle = math.atan2(target.y - self.y, target.x - self.x)   # 적이 있는 방향의 각도
         count = min(self.level, C.MAX_BULLETS)                     # 레벨만큼 여러 발
         bullets = []
