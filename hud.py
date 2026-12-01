@@ -1,4 +1,4 @@
-"""화면에 겹쳐 그리는 글자와 막대 (체력, 남은 시간)."""
+"""화면에 겹쳐 그리는 글자와 막대 (체력, 경험치, 시간 등)."""
 import config as C
 from assets import load_font
 
@@ -27,9 +27,18 @@ def draw_bar(draw, x, y, w, h, ratio, color):
 
 
 def draw_hud(draw, player, time_left):
-    # 체력 (왼쪽 위)
+    # 체력 (왼쪽 위), 경험치 (맨 아래)
     draw_bar(draw, 4, 4, 90, 8, player.hp / C.PLAYER_HP, C.RED)
+    draw_bar(draw, 0, C.SCREEN - 6, C.SCREEN - 1, 5, player.exp / player.exp_need, C.BLUE)
+    draw_text(draw, 4, 16, "Lv %d" % player.level, FONT_SMALL, C.WHITE)
 
     # 남은 시간 (오른쪽 위)
     seconds = int(time_left + 0.99)
     draw_text(draw, 196, 3, "%d:%02d" % (seconds // 60, seconds % 60), FONT_MID, C.WHITE)
+
+    # 대쉬 (왼쪽 아래). 배운 뒤에만 보인다
+    if player.level >= C.DASH_LEVEL:
+        if player.dash_cooldown > 0:
+            draw_text(draw, 4, 216, "DASH %.1f" % player.dash_cooldown, FONT_SMALL, C.WHITE)
+        else:
+            draw_text(draw, 4, 216, "DASH OK", FONT_SMALL, C.BLUE)
