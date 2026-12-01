@@ -1,6 +1,9 @@
-"""플레이어. 조이스틱으로 움직이고, 벽은 통과하지 못한다."""
+"""플레이어. 조이스틱 이동, 자동 공격, 피해, 경험치와 레벨업, 대쉬 스킬."""
+import math
+
 import config as C
 from assets import load_image
+from bullet import Bullet
 from world import MAP_W, MAP_H
 
 
@@ -9,6 +12,15 @@ class Player:
         self.x = MAP_W / 2              # 맵 한가운데에서 시작
         self.y = MAP_H / 2
         self.hp = C.PLAYER_HP
+        self.level = 1
+        self.exp = 0
+        self.exp_need = 10              # 다음 레벨까지 필요한 경험치
+        self.dir_x = 1                  # 마지막으로 움직인 방향 (대쉬할 때 쓴다)
+        self.dir_y = 0
+        self.fire_timer = 0             # 0 이하가 되면 총을 쏠 수 있다
+        self.invincible = 0             # 0 보다 크면 무적
+        self.dash_timer = 0             # 0 보다 크면 대쉬 중
+        self.dash_cooldown = 0          # 0 이하가 되면 대쉬를 쓸 수 있다
         # 애니메이션 그림들. 걸을 때 이 리스트의 그림을 차례대로 보여준다
         self.front_images = [load_image("player_walk1.png"), load_image("player_walk2.png"),
                              load_image("player_walk3.png"), load_image("player_walk4.png")]
@@ -16,8 +28,15 @@ class Player:
         self.images = self.front_images     # 지금 쓰는 그림 리스트 (앞모습 / 뒷모습)
         self.walk_time = 0                  # 걷기 시작한 뒤로 흐른 시간
         self.image = self.front_images[0]   # 지금 화면에 그릴 그림
+        self.dead_image = load_image("player_dead.png")
 
     def update(self, dt, held, world):
+        # 시간이 흐른 만큼 타이머 줄이기
+        self.fire_timer -= dt
+        self.invincible -= dt
+        self.dash_timer -= dt
+        self.dash_cooldown -= dt
+
         # 조이스틱 방향
         dx = 0
         dy = 0
@@ -32,6 +51,9 @@ class Player:
         if dx != 0 and dy != 0:
             dx *= 0.707                 # 대각선으로 갈 때 더 빨라지지 않도록 (1 / 루트2)
             dy *= 0.707
+        if dx != 0 or dy != 0:
+            self.dir_x = dx
+            self.dir_y = dy
 
         # 애니메이션: 위로 가면 뒷모습, 아래나 옆으로 가면 앞모습
         if dy < 0:
@@ -45,15 +67,63 @@ class Player:
         number = int(self.walk_time / C.ANIM_TIME) % len(self.images)   # 몇 번째 그림인지
         self.image = self.images[number]
 
+        speed = C.PLAYER_SPEED
+        if self.dash_timer > 0:         # 대쉬 중에는 마지막 방향으로 빠르게 이동
+            dx = self.dir_x
+            dy = self.dir_y
+            speed = C.DASH_SPEED
+
         # 가로, 세로를 따로 움직인다 → 벽에 비스듬히 부딪혀도 벽을 따라 미끄러진다
-        new_x = self.x + dx * C.PLAYER_SPEED * dt
+        new_x = self.x + dx * speed * dt
         if not world.blocked(new_x, self.y, C.PLAYER_HALF):
             self.x = new_x
-        new_y = self.y + dy * C.PLAYER_SPEED * dt
+        new_y = self.y + dy * speed * dt
         if not world.blocked(self.x, new_y, C.PLAYER_HALF):
             self.y = new_y
 
+    def start_dash(self):
+        """A 버튼을 눌렀을 때. 레벨이 되고 쿨타임이 끝났을 때만 대쉬한다."""
+        if self.level >= C.DASH_LEVEL and self.dash_cooldown <= 0:
+            self.dash_timer = C.DASH_TIME
+            self.dash_cooldown = C.DASH_COOLDOWN
+
+    def shoot(self, target):
+        """target(가장 가까운 적) 쪽으로 총알을 쏜다. 새로 만든 총알 리스트를 돌려준다."""
+        if self.fire_timer > 0:
+            return []
+        # 레벨이 오를수록 발사 간격이 짧아진다 (공격속도 증가)
+        delay = C.FIRE_DELAY - (self.level - 1) * C.FIRE_DELAY_STEP
+        self.fire_timer = max(delay, C.MIN_FIRE_DELAY)
+        angle = math.atan2(target.y - self.y, target.x - self.x)   # 적이 있는 방향의 각도
+        count = min(self.level, C.MAX_BULLETS)                     # 레벨만큼 여러 발
+        bullets = []
+        for i in range(count):
+            # 가운데를 기준으로 부채꼴 모양으로 조금씩 벌린다
+            a = angle + (i - (count - 1) / 2) * C.BULLET_SPREAD
+            bullets.append(Bullet(self.x, self.y, a, C.BULLET_SPEED, 1, C.ORANGE))
+        return bullets
+
+    def hurt(self, damage):
+        if self.invincible > 0 or self.dash_timer > 0:
+            return                      # 무적이거나 대쉬 중이면 안 맞는다
+        self.hp -= damage
+        self.invincible = C.INVINCIBLE_TIME
+
+    def add_exp(self, amount):
+        """경험치를 얻는다. 레벨이 올랐으면 True 를 돌려준다."""
+        self.exp += amount
+        leveled_up = False
+        while self.exp >= self.exp_need:        # 경험치를 한 번에 많이 얻으면 여러 번 오를 수 있다
+            self.exp -= self.exp_need
+            self.level += 1
+            self.exp_need = 5 + self.level * 5
+            leveled_up = True
+        return leveled_up
+
     def draw(self, frame, camera):
-        sx = int(self.x - camera.x - self.image.width / 2)      # 맵 좌표 → 화면 좌표
-        sy = int(self.y - camera.y - self.image.height / 2)
-        frame.paste(self.image, (sx, sy), self.image)
+        image = self.image
+        if self.hp <= 0:
+            image = self.dead_image         # 쓰러진 모습 (Game Over)
+        sx = int(self.x - camera.x - image.width / 2)           # 맵 좌표 → 화면 좌표
+        sy = int(self.y - camera.y - image.height / 2)
+        frame.paste(image, (sx, sy), image)
