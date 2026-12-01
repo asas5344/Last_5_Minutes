@@ -41,8 +41,13 @@ def draw_hud(draw, player, time_left, boss):
         draw_bar(draw, 110, 4, 125, 8, boss.hp / C.BOSS_HP, C.PURPLE)
         draw_text(draw, 110, 14, "BOSS", FONT_SMALL, C.PURPLE)
 
-    # 대쉬 (왼쪽 아래). 배운 뒤에만 보인다. 2스테이지(제자리 고정)에서는 못 쓰니 숨긴다
-    if player.level >= C.DASH_LEVEL and not player.fixed:
+    # 왼쪽 아래: 2스테이지는 수류탄, 나머지는 대쉬 (배운 뒤에만)
+    if player.fixed:
+        if player.grenade_cooldown > 0:
+            draw_text(draw, 4, 216, "BOMB %.1f" % player.grenade_cooldown, FONT_SMALL, C.WHITE)
+        else:
+            draw_text(draw, 4, 216, "BOMB OK", FONT_SMALL, C.ORANGE)
+    elif player.level >= C.DASH_LEVEL:
         if player.dash_cooldown > 0:
             draw_text(draw, 4, 216, "DASH %.1f" % player.dash_cooldown, FONT_SMALL, C.WHITE)
         else:

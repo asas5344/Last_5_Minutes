@@ -46,6 +46,25 @@ ZOMBIE_DAMAGE = 8
 CLIMB_SLOW = 0.3        # 상자를 타고 넘는 동안의 속도 (평소의 30%)
 GRID_CELL = 32          # 충돌 검사용 격자 한 칸 크기 (px)
 
+# ---------- 특수 좀비 (2스테이지) ----------
+RUNNER_CHANCE = 0.2     # 2스테이지에서 나오는 좀비 중 러너 비율 (20%)
+RUNNER_SPEED = 80       # 보통 좀비(38)의 두 배쯤
+RUNNER_HP = 1
+RUNNER_DAMAGE = 6
+TANK_CHANCE = 0.1       # 탱커 비율 (10%)
+TANK_SPEED = 22
+TANK_HP = 12
+TANK_HALF = 10          # 그림이 1.5배라 충돌 크기도 크다
+TANK_DAMAGE = 15
+TANK_EXP = 5
+
+# ---------- 수류탄 (2스테이지, A 버튼) ----------
+GRENADE_COOLDOWN = 4.0  # 다시 던질 수 있을 때까지 걸리는 시간
+GRENADE_DISTANCE = 100  # 총구 방향으로 이만큼 앞에서 터진다
+GRENADE_RADIUS = 45     # 폭발 범위
+GRENADE_DAMAGE = 6      # 보통 좀비, 러너는 한 방. 탱커는 두 방
+GRENADE_FLASH = 0.25    # 폭발 그림을 보여주는 시간
+
 # ---------- 보스 (3스테이지) ----------
 BOSS_HP = 500
 BOSS_SPEED = 30         # 플레이어(90)와 좀비(38)보다 느리게 쫓아온다

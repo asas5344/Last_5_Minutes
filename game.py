@@ -2,8 +2,8 @@
 
 스테이지는 세 개다.
   1스테이지  고립         1분 버티기. 시작하자마자 좀비 100마리가 한꺼번에 나온다
-  2스테이지  군부대       2분 버티기. 플레이어는 방어선에 고정, 위/아래로 총구 각도 조절.
-                          좀비가 오른쪽에서 끊임없이 온다 (관통탄)
+  2스테이지  군부대       2분 버티기. 플레이어는 방어선에 고정, 위/아래로 총구 각도 조절, A 로 수류탄.
+                          좀비가 오른쪽에서 끊임없이 온다. 러너, 탱커가 섞여 나온다 (관통탄)
   3스테이지  보스 레이드   천천히 쫓아오는 보스(체력 500)를 잡으면 엔딩
 
 상태(state)는 일곱 가지다.
@@ -26,13 +26,14 @@ import config as C
 import hud
 from assets import load_image
 from boss import Boss
-from enemy import Zombie
+from enemy import Zombie, Runner, Tank
 from grid import Grid
 from player import Player
 from world import World, Camera, SPAWN_TILES, SPAWN_TILES_RIGHT, MAP_W, MAP_H, touching
 
 STAGE_NAMES = ["ISOLATED", "THE BASE", "BOSS RAID"]
 STAGE_GOALS = ["Survive for 1 minute", "Hold the line for 2 minutes", "Take down the boss"]
+STAGE_TIPS = ["Joystick: move   A: dash (Lv 3)", "Up/Down: aim   A: grenade", "Joystick: move   A: dash"]
 
 
 class Game:
@@ -69,6 +70,7 @@ class Game:
         p.invincible = 0
         p.dash_timer = 0
         p.dash_cooldown = 0
+        p.grenade_cooldown = 0
         p.fire_timer = 0
         p.fixed = (stage == 2)      # 2스테이지: 제자리 고정
         p.pierce = (stage >= 2)     # 2스테이지부터 관통탄
@@ -86,6 +88,9 @@ class Game:
         self.message = ""           # 화면 위쪽에 잠깐 띄우는 글자
         self.message_timer = 0
         self.clear_text = ""        # 스테이지를 끝냈을 때 띄우는 글자
+        self.explosion_x = 0        # 수류탄이 터진 자리
+        self.explosion_y = 0
+        self.explosion_timer = 0    # 0 보다 크면 폭발 그림을 그린다
 
         if stage == 1:
             for i in range(C.STAGE1_ZOMBIES):   # 시작하자마자 100마리
@@ -154,10 +159,14 @@ class Game:
         p = self.player
         self.time += dt
         self.message_timer -= dt
+        self.explosion_timer -= dt
 
-        # 1. 플레이어 이동, 대쉬 (2스테이지는 제자리에서 총구 각도만 바뀐다)
+        # 1. 플레이어 이동, A 버튼 (2스테이지는 수류탄, 나머지는 대쉬)
         if "A" in pressed:
-            p.start_dash()
+            if self.stage == 2:
+                self.throw_grenade()
+            else:
+                p.start_dash()
         p.update(dt, held, self.world)
         self.camera.follow(p)
 
@@ -205,6 +214,21 @@ class Game:
             self.clear_text = "Survive!"
             self.change_state("clear")
 
+    def throw_grenade(self):
+        """2스테이지 A 버튼: 총구 방향 앞쪽에서 수류탄이 터져 둘레의 좀비에게 큰 피해를 준다."""
+        p = self.player
+        if p.grenade_cooldown > 0:
+            return                                       # 쿨타임 중
+        p.grenade_cooldown = C.GRENADE_COOLDOWN
+        x = p.x + math.cos(p.aim) * C.GRENADE_DISTANCE    # 터지는 자리
+        y = p.y + math.sin(p.aim) * C.GRENADE_DISTANCE
+        for z in self.zombies:
+            if math.hypot(z.x - x, z.y - y) < C.GRENADE_RADIUS:
+                z.hp -= C.GRENADE_DAMAGE                 # 죽은 좀비는 6번(remove_dead)에서 치운다
+        self.explosion_x = x
+        self.explosion_y = y
+        self.explosion_timer = C.GRENADE_FLASH
+
     def aim_angle(self):
         """총을 쏠 방향(각도)을 정한다. 쏠 대상이 없으면 None."""
         p = self.player
@@ -241,6 +265,15 @@ class Game:
         # 같은 입구에서 나온 좀비가 한 점에 겹치지 않도록 조금씩 흩어 놓는다
         x += random.randint(-10, 10)
         y += random.randint(-10, 10)
+        if self.stage == 2:
+            # 2스테이지: 러너 20%, 탱커 10%, 나머지는 보통 좀비
+            r = random.random()
+            if r < C.RUNNER_CHANCE:
+                self.zombies.append(Runner(x, y))
+                return
+            if r < C.RUNNER_CHANCE + C.TANK_CHANCE:
+                self.zombies.append(Tank(x, y))
+                return
         self.zombies.append(Zombie(x, y, C.ZOMBIE_HP))
 
     def find_target(self):
@@ -332,6 +365,7 @@ class Game:
             hud.draw_text_center(draw, 85, "STAGE %d" % self.stage, hud.FONT_BIG, C.WHITE)
             hud.draw_text_center(draw, 125, STAGE_NAMES[self.stage - 1], hud.FONT_MID, C.YELLOW)
             hud.draw_text_center(draw, 155, STAGE_GOALS[self.stage - 1], hud.FONT_SMALL, C.WHITE)
+            hud.draw_text_center(draw, 195, STAGE_TIPS[self.stage - 1], hud.FONT_SMALL, C.YELLOW)
             return frame
 
         if self.state == "ending":
@@ -380,11 +414,22 @@ class Game:
         for b in self.boss_bullets:
             b.draw(draw, cam)
 
-        # 2스테이지: 총구 방향을 짧은 선으로 보여준다
+        # 2스테이지: 총구 방향을 짧은 선으로, 수류탄이 떨어질 자리를 작은 동그라미로 보여준다
         if self.stage == 2:
             sx = p.x - cam.x
             sy = p.y - cam.y
             draw.line((sx, sy, sx + math.cos(p.aim) * 28, sy + math.sin(p.aim) * 28), fill=C.ORANGE, width=2)
+            if p.grenade_cooldown <= 0:
+                gx = sx + math.cos(p.aim) * C.GRENADE_DISTANCE
+                gy = sy + math.sin(p.aim) * C.GRENADE_DISTANCE
+                draw.ellipse((gx - 5, gy - 5, gx + 5, gy + 5), outline=C.ORANGE, width=2)
+
+        # 수류탄 폭발
+        if self.explosion_timer > 0:
+            ex = self.explosion_x - cam.x
+            ey = self.explosion_y - cam.y
+            r = C.GRENADE_RADIUS
+            draw.ellipse((ex - r, ey - r, ex + r, ey + r), fill=C.YELLOW, outline=C.ORANGE, width=3)
         p.draw(frame, cam)
 
         # 'LEVEL UP!' 글자

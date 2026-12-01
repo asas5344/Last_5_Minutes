@@ -25,6 +25,7 @@ class Player:
         self.invincible = 0             # 0 보다 크면 무적
         self.dash_timer = 0             # 0 보다 크면 대쉬 중
         self.dash_cooldown = 0          # 0 이하가 되면 대쉬를 쓸 수 있다
+        self.grenade_cooldown = 0       # 0 이하가 되면 수류탄을 던질 수 있다 (2스테이지)
         # 애니메이션 그림들. 걸을 때 이 리스트의 그림을 차례대로 보여준다
         self.front_images = [load_image("player_walk1.png"), load_image("player_walk2.png"),
                              load_image("player_walk3.png"), load_image("player_walk4.png")]
@@ -46,6 +47,7 @@ class Player:
         self.invincible -= dt
         self.dash_timer -= dt
         self.dash_cooldown -= dt
+        self.grenade_cooldown -= dt
 
         if self.fixed:
             # 2스테이지: 움직이지 않고 위/아래로 총구 각도만 천천히 돌린다
