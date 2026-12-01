@@ -1,6 +1,8 @@
 """총알. 한 방향으로 곧게 날아간다."""
 import math
 
+import config as C
+
 
 class Bullet:
     def __init__(self, x, y, angle, speed, damage, color):
@@ -19,4 +21,5 @@ class Bullet:
     def draw(self, draw, camera):
         sx = self.x - camera.x          # 맵 좌표 → 화면 좌표
         sy = self.y - camera.y
-        draw.ellipse((sx - 2, sy - 2, sx + 2, sy + 2), fill=self.color)
+        # 검은 테두리를 둘러서 밝은 바닥 위에서도 잘 보이게 한다
+        draw.ellipse((sx - 3, sy - 3, sx + 3, sy + 3), fill=self.color, outline=C.BLACK)

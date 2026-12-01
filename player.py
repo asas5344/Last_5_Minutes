@@ -100,7 +100,7 @@ class Player:
         for i in range(count):
             # 가운데를 기준으로 부채꼴 모양으로 조금씩 벌린다
             a = angle + (i - (count - 1) / 2) * C.BULLET_SPREAD
-            bullets.append(Bullet(self.x, self.y, a, C.BULLET_SPEED, 1, C.YELLOW))
+            bullets.append(Bullet(self.x, self.y, a, C.BULLET_SPEED, 1, C.ORANGE))
         return bullets
 
     def hurt(self, damage):
