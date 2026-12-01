@@ -1,12 +1,18 @@
 """게임 전체 흐름.
 
-상태(state)는 여섯 가지다.
-  title    시작 화면      → 아무 버튼 → play
-  play     게임 진행      → B 버튼 → pause / 체력 0 → gameover / 5분 → survive
-  pause    일시정지       → B 버튼 → play
-  survive  'Survive!'     → 잠시 뒤 → ending
-  ending   엔딩 화면      → 아무 버튼 → title
-  gameover 'Game Over'    → 아무 버튼 → title
+스테이지는 세 개다.
+  1스테이지  고립         1분 버티기. 시작하자마자 좀비 100마리가 한꺼번에 나온다
+  2스테이지  군부대       2분 버티기. 플레이어는 제자리, 조이스틱으로 조준. 좀비가 끊임없이 온다 (관통탄)
+  3스테이지  보스 레이드   가운데에 고정된 보스(체력 150)를 잡으면 엔딩
+
+상태(state)는 일곱 가지다.
+  title    시작 화면       ← → 로 스테이지 고르기, A 또는 가운데 버튼으로 시작 → intro
+  intro    스테이지 안내    잠시 뒤 → play
+  play     게임 진행       B 버튼 → pause / 체력 0 → gameover / 시간 끝, 보스 처치 → clear
+  pause    일시정지        B 버튼 → play
+  clear    'Survive!', 'Boss Cut!'   잠시 뒤 → 다음 스테이지 intro (3스테이지였으면 ending)
+  ending   엔딩 화면       아무 버튼 → title
+  gameover 'Game Over'     아무 버튼 → title (죽은 스테이지가 골라져 있다)
 
 main.py 가 매 프레임 update() 를 부르고, 이어서 draw() 가 만든 그림을 화면에 보낸다.
 """
@@ -18,21 +24,28 @@ from PIL import Image, ImageDraw
 import config as C
 import hud
 from assets import load_image
+from boss import Boss
 from enemy import Zombie
 from grid import Grid
 from player import Player
-from world import World, Camera, SPAWN_TILES, touching
+from world import World, Camera, SPAWN_TILES, MAP_W, MAP_H, touching
+
+STAGE_NAMES = ["ISOLATED", "THE BASE", "BOSS RAID"]
+STAGE_GOALS = ["Survive for 1 minute", "Hold the base for 2 minutes", "Take down the boss"]
 
 
 class Game:
     def __init__(self):
-        self.world = World()
+        # 스테이지별 맵을 미리 그려 둔다 (게임 중에 다시 그리지 않도록)
+        self.worlds = [World(1), World(2), World(3)]
         self.camera = Camera()
         self.grid = Grid()
         self.title_image = load_image("title.png").convert("RGB")
         self.ending_image = load_image("ending.png").convert("RGB")
+        self.black_image = Image.new("RGB", (C.SCREEN, C.SCREEN), C.BLACK)
         self.red_image = Image.new("RGB", (C.SCREEN, C.SCREEN), C.DARK_RED)
         self.old_held = set()       # 바로 전 프레임에 눌려 있던 버튼들
+        self.selected = 1           # 시작 화면에서 고른 스테이지
         self.state = "title"
         self.state_time = 0         # 지금 상태가 된 뒤로 흐른 시간
 
@@ -40,17 +53,46 @@ class Game:
         self.state = state
         self.state_time = 0
 
-    def new_game(self):
-        """게임을 처음부터 시작한다."""
-        self.player = Player()
+    def start_stage(self, stage, player):
+        """stage 번 스테이지를 준비한다.
+        player 가 None 이면 시작 화면에서 바로 고른 것이므로 플레이어를 새로 만든다.
+        아니면 앞 스테이지의 플레이어(레벨, 경험치)를 그대로 이어서 쓴다."""
+        if player is None:
+            player = Player()
+            player.set_level(C.STAGE_START_LEVEL[stage - 1])
+        self.stage = stage
+        self.world = self.worlds[stage - 1]
+        self.player = player
+        p = player
+        p.hp = C.PLAYER_HP          # 스테이지마다 체력은 가득 채운다
+        p.invincible = 0
+        p.dash_timer = 0
+        p.dash_cooldown = 0
+        p.fire_timer = 0
+        p.fixed = (stage == 2)      # 2스테이지: 제자리 고정
+        p.pierce = (stage >= 2)     # 2스테이지부터 관통탄
+        p.x = MAP_W / 2
+        p.y = MAP_H / 2
         self.zombies = []
         self.bullets = []
+        self.boss_bullets = []
+        self.boss = None
         self.spawn_timer = 0
-        self.time = 0               # 게임이 진행된 시간 (일시정지 중에는 멈춘다)
+        self.time = 0               # 이번 스테이지가 진행된 시간 (일시정지 중에는 멈춘다)
         self.message = ""           # 화면 위쪽에 잠깐 띄우는 글자
         self.message_timer = 0
-        self.camera.follow(self.player)
-        self.change_state("play")
+        self.clear_text = ""        # 스테이지를 끝냈을 때 띄우는 글자
+
+        if stage == 1:
+            for i in range(C.STAGE1_ZOMBIES):   # 시작하자마자 100마리
+                self.spawn_zombie()
+        elif stage == 3:
+            self.boss = Boss(MAP_W / 2, MAP_H / 2)    # 맵 한가운데
+            self.zombies.append(self.boss)           # 좀비 리스트에 넣어 총알 충돌을 같이 처리
+            p.y = MAP_H / 2 + 75                     # 플레이어는 보스 바로 아래에서 시작 (보스가 화면에 보이게)
+
+        self.camera.follow(p)
+        self.change_state("intro")
 
     def show_message(self, text):
         self.message = text
@@ -65,8 +107,16 @@ class Game:
         self.state_time += dt
 
         if self.state == "title":
-            if len(pressed) > 0:
-                self.new_game()
+            if "left" in pressed and self.selected > 1:
+                self.selected -= 1
+            if "right" in pressed and self.selected < 3:
+                self.selected += 1
+            if "A" in pressed or "center" in pressed:
+                self.start_stage(self.selected, None)
+
+        elif self.state == "intro":
+            if self.state_time > C.INTRO_TIME:
+                self.change_state("play")
 
         elif self.state == "play":
             if "B" in pressed:
@@ -78,13 +128,22 @@ class Game:
             if "B" in pressed:
                 self.change_state("play")
 
-        elif self.state == "survive":
-            if self.state_time > C.SURVIVE_TEXT_TIME:
-                self.change_state("ending")
+        elif self.state == "clear":
+            if self.state_time > C.CLEAR_TEXT_TIME:
+                if self.stage < 3:
+                    self.start_stage(self.stage + 1, self.player)   # 다음 스테이지로 (레벨 이어짐)
+                else:
+                    self.change_state("ending")
 
-        elif self.state == "ending" or self.state == "gameover":
+        elif self.state == "ending":
             # 실수로 바로 넘어가지 않도록 1초 뒤부터 버튼을 받는다
             if self.state_time > 1 and len(pressed) > 0:
+                self.selected = 1
+                self.change_state("title")
+
+        elif self.state == "gameover":
+            if self.state_time > 1 and len(pressed) > 0:
+                self.selected = self.stage      # 시작 화면에서 죽은 스테이지가 골라져 있게
                 self.change_state("title")
 
     def update_play(self, dt, held, pressed):
@@ -92,28 +151,28 @@ class Game:
         self.time += dt
         self.message_timer -= dt
 
-        # 1. 플레이어 이동, 대쉬
+        # 1. 플레이어 이동, 대쉬 (2스테이지는 제자리에서 조준 방향만 바뀐다)
         if "A" in pressed:
             p.start_dash()
         p.update(dt, held, self.world)
         self.camera.follow(p)
 
-        # 2. 좀비 만들기: 시간이 갈수록 더 자주, 더 많이
-        self.spawn_timer -= dt
-        if self.spawn_timer <= 0:
-            self.spawn_timer = max(0.15, 1.2 - self.time / 300)
-            for i in range(1 + int(self.time / 60)):
+        # 2. 2스테이지: 좀비가 끊임없이 몰려온다 (시간이 갈수록 더 자주)
+        if self.stage == 2:
+            self.spawn_timer -= dt
+            if self.spawn_timer <= 0:
+                self.spawn_timer = max(0.15, 0.6 - self.time / 200)
                 self.spawn_zombie()
 
-        # 3. 좀비 이동, 그리고 충돌 검사용 격자 다시 만들기
+        # 3. 좀비(보스 포함) 이동, 그리고 충돌 검사용 격자 다시 만들기
         for z in self.zombies:
             z.update(dt, p, self.world)
         self.grid.build(self.zombies)
 
-        # 4. 가장 가까운 적에게 자동 공격
-        target = self.find_target()
-        if target is not None:
-            self.bullets += p.shoot(target)
+        # 4. 자동 공격
+        angle = self.aim_angle()
+        if angle is not None:
+            self.bullets += p.shoot(angle)
 
         # 5. 총알 이동, 좀비와 충돌
         self.update_bullets(dt)
@@ -121,17 +180,39 @@ class Game:
         # 6. 죽은 좀비 치우기, 경험치 주기
         self.remove_dead()
 
-        # 7. 좀비가 플레이어에 닿으면 피해
+        # 7. 보스의 원거리 공격 (3스테이지)
+        self.update_boss_bullets(dt)
+
+        # 8. 좀비나 보스가 플레이어에 닿으면 피해
         for z in self.grid.nearby(p.x, p.y):
             if z.hp > 0 and touching(p.x, p.y, C.PLAYER_HALF, z.x, z.y, z.half):
                 p.hurt(z.damage)
                 break
+        if self.boss is not None and touching(p.x, p.y, C.PLAYER_HALF, self.boss.x, self.boss.y, self.boss.half):
+            p.hurt(self.boss.damage)
 
-        # 8. 게임이 끝났는지 확인
+        # 9. 스테이지가 끝났는지 확인
         if p.hp <= 0:
             self.change_state("gameover")
-        elif self.time >= C.SURVIVE_TIME:
-            self.change_state("survive")
+        elif self.stage == 3 and self.boss is None:
+            self.clear_text = "Boss Cut!"
+            self.change_state("clear")
+        elif self.stage < 3 and self.time >= C.STAGE_TIME[self.stage - 1]:
+            self.clear_text = "Survive!"
+            self.change_state("clear")
+
+    def aim_angle(self):
+        """총을 쏠 방향(각도)을 정한다. 쏠 대상이 없으면 None."""
+        p = self.player
+        if self.stage == 2:
+            return math.atan2(p.dir_y, p.dir_x)          # 조이스틱으로 정한 방향
+        if self.stage == 3:
+            target = self.boss                           # 보스만 노린다
+        else:
+            target = self.find_target()                  # 가장 가까운 좀비
+        if target is None:
+            return None
+        return math.atan2(target.y - p.y, target.x - p.x)
 
     def spawn_points(self):
         """좀비 입구 중에서 화면 밖에 있는 곳들만 (x, y) 리스트로 돌려준다.
@@ -175,10 +256,13 @@ class Game:
                 continue                                 # 화면 밖으로 나간 총알은 바로 지운다
             hit = False
             for z in self.grid.nearby(b.x, b.y):         # 주변 칸의 좀비하고만 비교
-                if z.hp > 0 and touching(b.x, b.y, 2, z.x, z.y, z.half):
+                if z.hp > 0 and z not in b.hit and touching(b.x, b.y, 2, z.x, z.y, z.half):
                     z.hp -= b.damage
-                    hit = True
-                    break
+                    if b.pierce:
+                        b.hit.append(z)                  # 관통탄: 맞힌 좀비만 기억하고 계속 날아간다
+                    else:
+                        hit = True
+                        break
             if not hit:
                 alive.append(b)
         self.bullets = alive
@@ -198,26 +282,59 @@ class Game:
             if p.add_exp(exp):
                 self.show_message("LEVEL UP!")
 
+        if self.boss is not None and self.boss.hp <= 0:
+            self.boss = None                             # 보스 처치 → 9번에서 'Boss Cut!'
+
+    def update_boss_bullets(self, dt):
+        p = self.player
+        if self.boss is not None:
+            self.boss_bullets += self.boss.attack(dt)
+        alive = []
+        for b in self.boss_bullets:
+            b.update(dt)
+            if abs(b.x - p.x) > C.SCREEN or abs(b.y - p.y) > C.SCREEN:
+                continue                                 # 화면 밖으로 나간 총알은 지운다
+            if touching(b.x, b.y, 2, p.x, p.y, C.PLAYER_HALF):
+                p.hurt(b.damage)
+                continue
+            alive.append(b)
+        self.boss_bullets = alive
+
     # ================================================================ 그리기
     def draw(self):
         """지금 상태에 맞는 240x240 그림을 만들어 돌려준다."""
         if self.state == "title":
             frame = self.title_image.copy()
             draw = ImageDraw.Draw(frame)
-            hud.draw_text_center(draw, 30, "LAST", hud.FONT_BIG, C.RED)
-            hud.draw_text_center(draw, 66, "5 MINUTES", hud.FONT_BIG, C.WHITE)
-            hud.draw_text_center(draw, 200, "PRESS ANY BUTTON", hud.FONT_MID, C.YELLOW)
+            hud.draw_text_center(draw, 14, "MAYDAY", hud.FONT_BIG, C.RED)
+            hud.draw_text_center(draw, 44, "Z", hud.FONT_HUGE, C.WHITE)
+            hud.draw_text_center(draw, 160, "<  STAGE %d  >" % self.selected, hud.FONT_MID, C.YELLOW)
+            hud.draw_text_center(draw, 184, STAGE_NAMES[self.selected - 1], hud.FONT_SMALL, C.WHITE)
+            hud.draw_text_center(draw, 210, "PRESS A TO START", hud.FONT_SMALL, C.YELLOW)
+            return frame
+
+        if self.state == "intro":
+            if self.stage == 3:
+                frame = self.red_image.copy()             # 보스 스테이지는 붉은 화면 + 경고
+                draw = ImageDraw.Draw(frame)
+                hud.draw_text_center(draw, 30, "WARNING!", hud.FONT_BIG, C.RED)
+            else:
+                frame = self.black_image.copy()
+                draw = ImageDraw.Draw(frame)
+            hud.draw_text_center(draw, 85, "STAGE %d" % self.stage, hud.FONT_BIG, C.WHITE)
+            hud.draw_text_center(draw, 125, STAGE_NAMES[self.stage - 1], hud.FONT_MID, C.YELLOW)
+            hud.draw_text_center(draw, 155, STAGE_GOALS[self.stage - 1], hud.FONT_SMALL, C.WHITE)
             return frame
 
         if self.state == "ending":
             frame = self.ending_image.copy()
             draw = ImageDraw.Draw(frame)
-            hud.draw_text_center(draw, 105, "SURVIVED", hud.FONT_BIG, C.YELLOW)
+            hud.draw_text_center(draw, 105, "RESCUED", hud.FONT_BIG, C.YELLOW)
             if self.state_time > 1:          # 버튼을 받기 시작하면 글자를 보여준다
                 hud.draw_text_center(draw, 205, "PRESS ANY BUTTON", hud.FONT_MID, C.WHITE)
             return frame
 
-        # 나머지 상태(play, pause, survive, gameover)는 게임 화면 위에 글자를 얹는다
+        # 나머지 상태(play, pause, clear, gameover)는 게임 화면 위에 글자를 얹는다
         frame = self.draw_play()
 
         if self.state == "pause":
@@ -225,9 +342,9 @@ class Game:
             hud.draw_text_center(draw, 95, "PAUSED", hud.FONT_BIG, C.WHITE)
             hud.draw_text_center(draw, 135, "Press B to resume", hud.FONT_SMALL, C.WHITE)
 
-        elif self.state == "survive":
+        elif self.state == "clear":
             draw = ImageDraw.Draw(frame)
-            hud.draw_text_center(draw, 95, "Survive!", hud.FONT_BIG, C.YELLOW)
+            hud.draw_text_center(draw, 95, self.clear_text, hud.FONT_BIG, C.YELLOW)
 
         elif self.state == "gameover":
             frame = Image.blend(frame, self.red_image, 0.7)        # 화면을 붉게
@@ -241,21 +358,33 @@ class Game:
 
     def draw_play(self):
         cam = self.camera
+        p = self.player
         # 미리 그려 둔 맵에서 카메라가 보는 부분만 잘라낸다
         frame = self.world.image.crop((cam.x, cam.y, cam.x + C.SCREEN, cam.y + C.SCREEN))
         draw = ImageDraw.Draw(frame)
 
         for z in self.zombies:
             # 화면 근처에 있는 좀비만 그린다
-            if abs(z.x - cam.x - 120) < 140 and abs(z.y - cam.y - 120) < 140:
+            if abs(z.x - cam.x - 120) < 160 and abs(z.y - cam.y - 120) < 160:
                 z.draw(frame, cam)
         for b in self.bullets:
             b.draw(draw, cam)
-        self.player.draw(frame, cam)
+        for b in self.boss_bullets:
+            b.draw(draw, cam)
+
+        # 2스테이지: 조준하는 방향을 짧은 선으로 보여준다
+        if self.stage == 2:
+            sx = p.x - cam.x
+            sy = p.y - cam.y
+            draw.line((sx, sy, sx + p.dir_x * 24, sy + p.dir_y * 24), fill=C.ORANGE, width=2)
+        p.draw(frame, cam)
 
         # 'LEVEL UP!' 글자
         if self.message_timer > 0:
             hud.draw_text_center(draw, 55, self.message, hud.FONT_MID, C.YELLOW)
 
-        hud.draw_hud(draw, self.player, C.SURVIVE_TIME - self.time)
+        time_left = None                                 # 3스테이지는 시간 제한이 없다
+        if self.stage < 3:
+            time_left = C.STAGE_TIME[self.stage - 1] - self.time
+        hud.draw_hud(draw, p, time_left, self.boss)
         return frame

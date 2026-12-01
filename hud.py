@@ -5,6 +5,7 @@ from assets import load_font
 FONT_SMALL = load_font(11)
 FONT_MID = load_font(16)
 FONT_BIG = load_font(30)
+FONT_HUGE = load_font(56)
 
 
 def draw_text(draw, x, y, text, font, color):
@@ -26,18 +27,22 @@ def draw_bar(draw, x, y, w, h, ratio, color):
         draw.rectangle((x + 1, y + 1, x + 1 + (w - 2) * ratio, y + h - 1), fill=color)
 
 
-def draw_hud(draw, player, time_left):
+def draw_hud(draw, player, time_left, boss):
     # 체력 (왼쪽 위), 경험치 (맨 아래)
     draw_bar(draw, 4, 4, 90, 8, player.hp / C.PLAYER_HP, C.RED)
     draw_bar(draw, 0, C.SCREEN - 6, C.SCREEN - 1, 5, player.exp / player.exp_need, C.BLUE)
     draw_text(draw, 4, 16, "Lv %d" % player.level, FONT_SMALL, C.WHITE)
 
-    # 남은 시간 (오른쪽 위)
-    seconds = int(time_left + 0.99)
-    draw_text(draw, 196, 3, "%d:%02d" % (seconds // 60, seconds % 60), FONT_MID, C.WHITE)
+    # 남은 시간 (오른쪽 위). 3스테이지는 시간 대신 보스 체력
+    if time_left is not None:
+        seconds = int(time_left + 0.99)
+        draw_text(draw, 196, 3, "%d:%02d" % (seconds // 60, seconds % 60), FONT_MID, C.WHITE)
+    if boss is not None:
+        draw_bar(draw, 110, 4, 125, 8, boss.hp / C.BOSS_HP, C.PURPLE)
+        draw_text(draw, 110, 14, "BOSS", FONT_SMALL, C.PURPLE)
 
-    # 대쉬 (왼쪽 아래). 배운 뒤에만 보인다
-    if player.level >= C.DASH_LEVEL:
+    # 대쉬 (왼쪽 아래). 배운 뒤에만 보인다. 2스테이지(제자리 고정)에서는 못 쓰니 숨긴다
+    if player.level >= C.DASH_LEVEL and not player.fixed:
         if player.dash_cooldown > 0:
             draw_text(draw, 4, 216, "DASH %.1f" % player.dash_cooldown, FONT_SMALL, C.WHITE)
         else:

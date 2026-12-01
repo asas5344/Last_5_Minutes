@@ -1,6 +1,7 @@
-"""플레이어. 조이스틱 이동, 자동 공격, 피해, 경험치와 레벨업, 대쉬 스킬."""
-import math
+"""플레이어. 조이스틱 이동, 자동 공격, 피해, 경험치와 레벨업, 대쉬 스킬.
 
+2스테이지에서는 제자리에 고정되고(self.fixed), 조이스틱은 총을 쏘는 방향만 정한다.
+"""
 import config as C
 from assets import load_image
 from bullet import Bullet
@@ -15,8 +16,10 @@ class Player:
         self.level = 1
         self.exp = 0
         self.exp_need = 10              # 다음 레벨까지 필요한 경험치
-        self.dir_x = 1                  # 마지막으로 움직인 방향 (대쉬할 때 쓴다)
+        self.dir_x = 1                  # 마지막으로 누른 조이스틱 방향 (대쉬, 2스테이지 조준에 쓴다)
         self.dir_y = 0
+        self.fixed = False              # True 면 움직이지 않는다 (2스테이지)
+        self.pierce = False             # True 면 총알이 좀비를 뚫고 지나간다 (2스테이지부터)
         self.fire_timer = 0             # 0 이하가 되면 총을 쏠 수 있다
         self.invincible = 0             # 0 보다 크면 무적
         self.dash_timer = 0             # 0 보다 크면 대쉬 중
@@ -29,6 +32,12 @@ class Player:
         self.walk_time = 0                  # 걷기 시작한 뒤로 흐른 시간
         self.image = self.front_images[0]   # 지금 화면에 그릴 그림
         self.dead_image = load_image("player_dead.png")
+
+    def set_level(self, level):
+        """시작 화면에서 2, 3스테이지를 바로 골랐을 때 레벨을 맞춘다."""
+        self.level = level
+        self.exp = 0
+        self.exp_need = 5 + level * 5
 
     def update(self, dt, held, world):
         # 시간이 흐른 만큼 타이머 줄이기
@@ -60,12 +69,15 @@ class Player:
             self.images = self.back_images
         elif dy > 0 or dx != 0:
             self.images = self.front_images
-        if dx != 0 or dy != 0:
+        if (dx != 0 or dy != 0) and not self.fixed:
             self.walk_time += dt
         else:
             self.walk_time = 0              # 멈추면 첫 번째 그림(서 있는 모습)
         number = int(self.walk_time / C.ANIM_TIME) % len(self.images)   # 몇 번째 그림인지
         self.image = self.images[number]
+
+        if self.fixed:
+            return                      # 2스테이지: 방향만 바꾸고 움직이지 않는다
 
         speed = C.PLAYER_SPEED
         if self.dash_timer > 0:         # 대쉬 중에는 마지막 방향으로 빠르게 이동
@@ -83,24 +95,21 @@ class Player:
 
     def start_dash(self):
         """A 버튼을 눌렀을 때. 레벨이 되고 쿨타임이 끝났을 때만 대쉬한다."""
-        if self.level >= C.DASH_LEVEL and self.dash_cooldown <= 0:
+        if self.level >= C.DASH_LEVEL and self.dash_cooldown <= 0 and not self.fixed:
             self.dash_timer = C.DASH_TIME
             self.dash_cooldown = C.DASH_COOLDOWN
 
-    def shoot(self, target):
-        """target(가장 가까운 적) 쪽으로 총알을 쏜다. 새로 만든 총알 리스트를 돌려준다."""
+    def shoot(self, angle):
+        """angle 방향으로 총알을 쏜다. 새로 만든 총알 리스트를 돌려준다."""
         if self.fire_timer > 0:
             return []
-        # 레벨이 오를수록 발사 간격이 짧아진다 (공격속도 증가)
-        delay = C.FIRE_DELAY - (self.level - 1) * C.FIRE_DELAY_STEP
-        self.fire_timer = max(delay, C.MIN_FIRE_DELAY)
-        angle = math.atan2(target.y - self.y, target.x - self.x)   # 적이 있는 방향의 각도
-        count = min(self.level, C.MAX_BULLETS)                     # 레벨만큼 여러 발
+        self.fire_timer = C.FIRE_DELAY
+        count = min(1 + (self.level - 1) // 2, C.MAX_BULLETS)     # 2레벨마다 1발씩: Lv1 1발, Lv3 2발, Lv5 3발 ...
         bullets = []
         for i in range(count):
             # 가운데를 기준으로 부채꼴 모양으로 조금씩 벌린다
             a = angle + (i - (count - 1) / 2) * C.BULLET_SPREAD
-            bullets.append(Bullet(self.x, self.y, a, C.BULLET_SPEED, 1, C.ORANGE))
+            bullets.append(Bullet(self.x, self.y, a, C.BULLET_SPEED, 1, C.ORANGE, self.pierce))
         return bullets
 
     def hurt(self, damage):
