@@ -217,8 +217,14 @@ class Game:
         # 8. 좀비나 보스가 플레이어에 닿으면 피해
         for z in self.grid.nearby(p.x, p.y):
             if z.hp > 0 and touching(p.x, p.y, C.PLAYER_HALF, z.x, z.y, z.half):
-                p.hurt(z.damage)
-                break
+                if self.stage == 2:
+                    # 2스테이지는 플레이어가 피할 수 없으니, 닿은 좀비는 한 번 피해를 주고 사라진다
+                    p.hp -= z.damage
+                    z.hp = 0
+                    z.exp = 0           # 직접 잡은 게 아니니 경험치는 없다
+                else:
+                    p.hurt(z.damage)
+                    break
         if self.boss is not None and touching(p.x, p.y, C.PLAYER_HALF, self.boss.x, self.boss.y, self.boss.half):
             p.hurt(self.boss.damage)
 
