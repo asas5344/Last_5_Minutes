@@ -4,7 +4,7 @@
   1스테이지  고립         1분 버티기. 시작하자마자 좀비 100마리가 한꺼번에 나온다
   2스테이지  군부대       2분 버티기. 플레이어는 방어선에 고정, 위/아래로 총구 각도 조절, A 로 수류탄.
                           좀비가 오른쪽에서 끊임없이 온다. 러너, 탱커가 섞여 나온다 (관통탄)
-  3스테이지  보스 레이드   천천히 쫓아오는 보스(체력 500)를 잡으면 엔딩
+  3스테이지  보스 레이드   천천히 쫓아오는 보스(체력 350)를 잡으면 엔딩
 
 상태(state)는 일곱 가지다.
   title    시작 화면       ← → 로 스테이지 고르기, A 또는 가운데 버튼으로 시작 → intro
@@ -34,6 +34,22 @@ from world import World, Camera, SPAWN_TILES, SPAWN_TILES_RIGHT, MAP_W, MAP_H, t
 STAGE_NAMES = ["ISOLATED", "THE BASE", "BOSS RAID"]
 STAGE_GOALS = ["Survive for 1 minute", "Hold the line for 2 minutes", "Take down the boss"]
 STAGE_TIPS = ["Joystick: move   A: dash (Lv 3)", "Up/Down: aim   A: grenade", "Joystick: move   A: dash"]
+RANK_COLORS = {"S": C.YELLOW, "A": C.BLUE, "B": C.WHITE, "C": C.ORANGE, "D": C.RED}
+
+
+def get_rank(hp):
+    """보스를 잡은 순간 남은 체력 비율로 등급을 매긴다.
+    보스 총알은 한 번에 12 라서 2대 맞을 때마다 한 등급씩 내려간다. (S 는 한 대도 안 맞았을 때만)"""
+    ratio = hp / C.PLAYER_HP
+    if ratio >= 0.9:
+        return "S"          # 0대
+    if ratio >= 0.7:
+        return "A"          # 1 ~ 2대
+    if ratio >= 0.5:
+        return "B"          # 3 ~ 4대
+    if ratio >= 0.25:
+        return "C"          # 5 ~ 6대
+    return "D"              # 7 ~ 8대
 
 
 class Game:
@@ -88,6 +104,8 @@ class Game:
         self.message = ""           # 화면 위쪽에 잠깐 띄우는 글자
         self.message_timer = 0
         self.clear_text = ""        # 스테이지를 끝냈을 때 띄우는 글자
+        self.rank = ""              # 보스를 잡았을 때의 등급 (엔딩 화면에 보여준다)
+        self.rank_hp = 0            # 그때 남은 체력
         self.explosion_x = 0        # 수류탄이 터진 자리
         self.explosion_y = 0
         self.explosion_timer = 0    # 0 보다 크면 폭발 그림을 그린다
@@ -199,8 +217,14 @@ class Game:
         # 8. 좀비나 보스가 플레이어에 닿으면 피해
         for z in self.grid.nearby(p.x, p.y):
             if z.hp > 0 and touching(p.x, p.y, C.PLAYER_HALF, z.x, z.y, z.half):
-                p.hurt(z.damage)
-                break
+                if self.stage == 2:
+                    # 2스테이지는 플레이어가 피할 수 없으니, 닿은 좀비는 한 번 피해를 주고 사라진다
+                    p.hp -= z.damage
+                    z.hp = 0
+                    z.exp = 0           # 직접 잡은 게 아니니 경험치는 없다
+                else:
+                    p.hurt(z.damage)
+                    break
         if self.boss is not None and touching(p.x, p.y, C.PLAYER_HALF, self.boss.x, self.boss.y, self.boss.half):
             p.hurt(self.boss.damage)
 
@@ -209,6 +233,8 @@ class Game:
             self.change_state("gameover")
         elif self.stage == 3 and self.boss is None:
             self.clear_text = "Boss Cut!"
+            self.rank = get_rank(p.hp)
+            self.rank_hp = p.hp
             self.change_state("clear")
         elif self.stage < 3 and self.time >= C.STAGE_TIME[self.stage - 1]:
             self.clear_text = "Survive!"
@@ -371,7 +397,9 @@ class Game:
         if self.state == "ending":
             frame = self.ending_image.copy()
             draw = ImageDraw.Draw(frame)
-            hud.draw_text_center(draw, 105, "RESCUED", hud.FONT_BIG, C.YELLOW)
+            hud.draw_text_center(draw, 95, "RESCUED", hud.FONT_BIG, C.YELLOW)
+            hud.draw_text_center(draw, 132, "RANK " + self.rank, hud.FONT_BIG, RANK_COLORS[self.rank])
+            hud.draw_text_center(draw, 170, "HP %d / %d" % (self.rank_hp, C.PLAYER_HP), hud.FONT_SMALL, C.WHITE)
             if self.state_time > 1:          # 버튼을 받기 시작하면 글자를 보여준다
                 hud.draw_text_center(draw, 205, "PRESS ANY BUTTON", hud.FONT_MID, C.WHITE)
             return frame
